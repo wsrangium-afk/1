@@ -1,0 +1,17 @@
+{
+  "name": "roblox-animator",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Blockform / Three.js Roblox R6-style animator",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "vite": "^5.4.0"
+  }
+}
