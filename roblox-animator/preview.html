@@ -14,13 +14,13 @@
 <script type="module">
 import * as THREE from 'https://esm.sh/three@0.170.0';
 import { OrbitControls } from 'https://esm.sh/three@0.170.0/addons/controls/OrbitControls.js';
+import { RoundedBoxGeometry } from 'https://esm.sh/three@0.170.0/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 // ---------- Palette ----------
 const SKIN = 0xf0c080;
 const SHIRT = 0xffffff;
 const PANTS = 0x1a2a6a;
 const HAIR = 0x2b2b2b;
-const TIE = 0xff4444;
 
 function flatMat(color) {
   return new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.9, metalness: 0 });
@@ -29,12 +29,9 @@ function smoothMat(color) {
   return new THREE.MeshStandardMaterial({ color, flatShading: false, roughness: 0.85, metalness: 0 });
 }
 
-// ---------- Smooth-edged block (rounded silhouette via smoothed normals) ----------
+// ---------- Beveled block (rounded Roblox corners) ----------
 function smoothBlock(w, h, d, x, y, z, material, parent) {
-  const geometry = new THREE.BoxGeometry(w, h, d, 4, 4, 4);
-  geometry.mergeVertices = geometry.mergeVertices || function() {}; // no-op for modern Three.js
-  geometry.mergeVertices();
-  geometry.computeVertexNormals();
+  const geometry = new RoundedBoxGeometry(w, h, d, 0.12, 4);
   const mesh = new THREE.Mesh(geometry, material);
   mesh.position.set(x, y, z);
   mesh.castShadow = true;
@@ -106,57 +103,66 @@ function buildCharacter() {
   const lHip = new THREE.Group(); lHip.name = 'LeftHip';
   const rHip = new THREE.Group(); rHip.name = 'RightHip';
 
-  // Root at origin; torso pivot sits at torso center height so feet hit y=0
-  root.position.set(0, 0, 0);
-  torsoPivot.position.set(0, 2.92, 0); // torso center height
+  // Root lifted so feet sit on ground (y=0)
+  root.position.set(0, 1.0, 0);
 
-  // Torso: 2.0 x 2.0 x 1.0 (centered on pivot)
+  // Torso center at world y=1.0, spans y=1.0 to y=3.0 (2.0 tall)
+  torsoPivot.position.set(0, 0, 0);
+
+  // Torso: 2.0 x 2.0 x 1.0 (beveled)
   const torso = smoothBlock(2.0, 2.0, 1.0, 0, 0, 0, smoothMat(SHIRT), torsoPivot);
   torso.name = 'TorsoMesh';
 
-  // Tie
-  const tie = smoothBlock(0.28, 0.9, 0.1, 0, 0.55, 0.62, smoothMat(TIE), torso);
-  tie.name = 'Tie';
+  // (Tie removed)
 
-  // Head pivot at neck joint (top of torso, y=+1.0)
-  headPivot.position.set(0, 1.05, 0);
+  // Head pivot at neck joint = top of torso, world y=3.0
+  headPivot.position.set(0, 1.0, 0);
   torsoPivot.add(headPivot);
 
-  // Head: 1.2 x 1.2 x 1.2 (mesh center above neck pivot)
-  const head = smoothBlock(1.2, 1.2, 1.2, 0, 0.65, 0, flatMat(SKIN), headPivot);
+  // Head: 1.05 x 1.05 x 1.05, center at world y=3.525, bottom flush at y=3.0 on torso
+  const head = smoothBlock(1.05, 1.05, 1.05, 0, 0.525, 0, flatMat(SKIN), headPivot);
   head.name = 'HeadMesh';
 
   // Face decal on front of head (no border/frame)
   const faceMat = new THREE.MeshStandardMaterial({ map: makeFaceTexture(), flatShading: true });
-  const face = plane(1.22, 1.22, 0, 0, 0.61, faceMat, head);
+  const face = plane(1.07, 1.07, 0, 0, 0.535, faceMat, head);
   face.name = 'FaceDecal';
 
-  // Hair: scaled-down blocky blocks sitting naturally on head (faceted, not smooth)
+  // Hair: short, neat dark blocky hair with slight side/front bangs, fitted to head
   const hairMat = flatMat(HAIR);
-  const hTop = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.45, 1.18), hairMat);
-  hTop.position.set(0, 0.98, 0.02); hTop.castShadow = true; hTop.receiveShadow = true; hTop.name = 'HairTop'; head.add(hTop);
-  const hL = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.55, 1.05), hairMat);
-  hL.position.set(-0.54, 0.72, 0.02); hL.castShadow = true; hL.receiveShadow = true; hL.name = 'HairL'; head.add(hL);
-  const hR = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.55, 1.05), hairMat);
-  hR.position.set(0.54, 0.72, 0.02); hR.castShadow = true; hR.receiveShadow = true; hR.name = 'HairR'; head.add(hR);
-  const hBangs = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.38, 0.28), hairMat);
-  hBangs.position.set(0, 1.10, 0.66); hBangs.castShadow = true; hBangs.receiveShadow = true; hBangs.name = 'HairBangs'; head.add(hBangs);
 
-  // Shoulders / arms (pivot at joint, arm hangs below joint)
-  lShoulder.position.set(-1.05, 0.92, 0);
-  rShoulder.position.set(1.05, 0.92, 0);
+  // Top hair block sitting on head
+  const hTop = new THREE.Mesh(new RoundedBoxGeometry(1.12, 0.42, 1.12, 0.08, 4), hairMat);
+  hTop.position.set(0, 0.62, 0.02);
+  hTop.castShadow = true; hTop.receiveShadow = true; hTop.name = 'HairTop'; head.add(hTop);
+
+  // Side hair blocks hugging the head
+  const hL = new THREE.Mesh(new RoundedBoxGeometry(0.24, 0.5, 1.02, 0.08, 4), hairMat);
+  hL.position.set(-0.59, 0.34, 0.02);
+  hL.castShadow = true; hL.receiveShadow = true; hL.name = 'HairL'; head.add(hL);
+
+  const hR = new THREE.Mesh(new RoundedBoxGeometry(0.24, 0.5, 1.02, 0.08, 4), hairMat);
+  hR.position.set(0.59, 0.34, 0.02);
+  hR.castShadow = true; hR.receiveShadow = true; hR.name = 'HairR'; head.add(hR);
+
+  // Front bangs block, fitted across forehead
+  const hBangs = new THREE.Mesh(new RoundedBoxGeometry(1.12, 0.36, 0.26, 0.08, 4), hairMat);
+  hBangs.position.set(0, 0.72, 0.62);
+  hBangs.castShadow = true; hBangs.receiveShadow = true; hBangs.name = 'HairBangs'; head.add(hBangs);
+
+  // Shoulders / arms (pivot at joint near top corners of torso, arm hangs down)
+  lShoulder.position.set(-0.95, 0.92, 0);
+  rShoulder.position.set(0.95, 0.92, 0);
   torsoPivot.add(lShoulder, rShoulder);
-  // Arm: 1.0 x 2.0 x 1.0, top at shoulder joint
-  smoothBlock(1.0, 2.0, 1.0, 0, -1.0, 0, flatMat(SKIN), lShoulder).name = 'LeftUpperArm';
-  smoothBlock(1.0, 2.0, 1.0, 0, -1.0, 0, flatMat(SKIN), rShoulder).name = 'RightUpperArm';
+  smoothBlock(1.0, 1.2, 1.0, 0, -0.62, 0, flatMat(SKIN), lShoulder).name = 'LeftUpperArm';
+  smoothBlock(1.0, 1.2, 1.0, 0, -0.62, 0, flatMat(SKIN), rShoulder).name = 'RightUpperArm';
 
-  // Hips / legs (pivot at joint, leg hangs below joint)
+  // Hips / legs (pivot at joint near bottom corners of torso, leg hangs down to ground)
   lHip.position.set(-0.42, -0.92, 0);
   rHip.position.set(0.42, -0.92, 0);
   torsoPivot.add(lHip, rHip);
-  // Leg: 1.0 x 2.0 x 1.0, top at hip joint
-  smoothBlock(1.0, 2.0, 1.0, 0, -1.0, 0, flatMat(PANTS), lHip).name = 'LeftUpperLeg';
-  smoothBlock(1.0, 2.0, 1.0, 0, -1.0, 0, flatMat(PANTS), rHip).name = 'RightUpperLeg';
+  smoothBlock(1.0, 1.2, 1.0, 0, -0.62, 0, flatMat(PANTS), lHip).name = 'LeftUpperLeg';
+  smoothBlock(1.0, 1.2, 1.0, 0, -0.62, 0, flatMat(PANTS), rHip).name = 'RightUpperLeg';
 
   root.add(torsoPivot);
   char.add(root);
@@ -169,7 +175,7 @@ function buildCharacter() {
       LeftHip: lHip, RightHip: rHip,
     },
     meshes: {
-      Torso: torso, Head: head, FaceDecal: face, Tie: tie,
+      Torso: torso, Head: head, FaceDecal: face,
     },
   };
 }
@@ -253,7 +259,7 @@ function animate() {
   const t = clock.getElapsedTime() * animSpeed;
 
   if (isPlaying) {
-    pivots.Root.position.y = Math.sin(t * 2.8) * 0.025;
+    pivots.Root.position.y = 1.0 + Math.sin(t * 2.8) * 0.025;
     pivots.Torso.rotation.x = Math.sin(t * 2.0) * 0.03;
     pivots.Torso.rotation.z = Math.sin(t * 3.1) * 0.015;
     pivots.Head.rotation.y = Math.sin(t * 1.4) * 0.12;
