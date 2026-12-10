@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Roblox Animator — Character Preview</title>
+<style>
+  body { margin: 0; overflow: hidden; background: #111; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'https://esm.sh/three@0.170.0';
+import { OrbitControls } from 'https://esm.sh/three@0.170.0/addons/controls/OrbitControls.js';
+
+const SKIN = 0xf0c080;
+const SHIRT = 0xffffff;
+const PANTS = 0x1a2a6a;
+const HAIR = 0x2b2b2b;
+const TIE = 0xff4444;
+
+function flatMat(color) {
+  return new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.9, metalness: 0 });
+}
+
+function block(size, x, y, z, material, parent) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), material);
+  mesh.position.set(x, y, z);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  mesh.geometry.polygons.foreach_set('use_smooth', new Array(mesh.geometry.polygons.length).fill(false));
+  mesh.geometry.update();
+  if (parent) parent.add(mesh);
+  return mesh;
+}
+
+function plane(w, h, x, y, z, material, parent) {
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), material);
+  mesh.position.set(x, y, z);
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  if (parent) parent.add(mesh);
+  return mesh;
+}
+
+function makeFaceTexture() {
+  const size = 512;
+  const c = document.createElement('canvas');
+  c.width = size; c.height = size;
+  const ctx = c.getContext('2d');
+  const cx = size / 2;
+  const cy = size / 2;
+  ctx.fillStyle = '#f0c080';
+  ctx.fillRect(0, 0, size, size);
+  ctx.strokeStyle = '#1a1a1a';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(22, 22, size - 44, size - 44);
+  ctx.fillStyle = '#2b2b2b';
+  ctx.fillRect(cx - 120, cy - 150, 72, 26);
+  ctx.fillRect(cx + 48, cy - 150, 72, 26);
+  const eyeY = cy - 60;
+  const whiteR = 46, irisR = 34, pupilR = 14;
+  for (const sx of [-1, 1]) {
+    const ex = cx + sx * 60;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.arc(ex, eyeY, whiteR, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#00ff88';
+    ctx.beginPath(); ctx.arc(ex, eyeY, irisR, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#000000';
+    ctx.beginPath(); ctx.arc(ex, eyeY, pupilR, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.fillStyle = '#1a1a1a';
+  ctx.fillRect(cx - 40, cy + 72, 80, 22);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  return tex;
+}
+
+function buildCharacter() {
+  const char = new THREE.Group(); char.name = 'Character';
+  const root = new THREE.Group(); root.name = 'Root';
+  const torsoPivot = new THREE.Group(); torsoPivot.name = 'Torso';
+  const headPivot = new THREE.Group(); headPivot.name = 'Head';
+  const lShoulder = new THREE.Group(); lShoulder.name = 'LeftShoulder';
+  const rShoulder = new THREE.Group(); rShoulder.name = 'RightShoulder';
+  const lHip = new THREE.Group(); lHip.name = 'LeftHip';
+  const rHip = new THREE.Group(); rHip.name = 'RightHip';
+
+  const torso = block([1.0, 1.2, 0.7], 0, 0, 0, flatMat(SHIRT), torsoPivot);
+  torso.name = 'TorsoMesh';
+  const tie = block([0.14, 0.5, 0.06], 0, 0.42, 0.45, flatMat(TIE), torso);
+  tie.name = 'Tie';
+
+  headPivot.position.set(0, 0.6, 0);
+  torsoPivot.add(headPivot);
+  const head = block([1.2, 1.2, 1.2], 0, 0.6, 0, flatMat(SKIN), headPivot);
+  head.name = 'HeadMesh';
+  const faceMat = new THREE.MeshStandardMaterial({ map: makeFaceTexture(), flatShading: true });
+  const face = plane(1.24, 1.24, 0, 0, 0.61, faceMat, head);
+  face.name = 'FaceDecal';
+
+  const hairMat = flatMat(HAIR);
+  block([1.34, 0.5, 1.22], 0, 0.92, 0.02, hairMat, head).name = 'HairTop';
+  block([0.28, 0.62, 1.10], -0.56, 0.66, 0.02, hairMat, head).name = 'HairL';
+  block([0.28, 0.62, 1.10], 0.56, 0.66, 0.02, hairMat, head).name = 'HairR';
+  block([1.34, 0.42, 0.30], 0, 1.06, 0.72, hairMat, head).name = 'HairBangs';
+  block([0.42, 0.42, 0.42], 0, 1.26, 0, hairMat, head).name = 'HairSpike';
+
+  lShoulder.position.set(-0.5, 0.55, 0);
+  rShoulder.position.set(0.5, 0.55, 0);
+  torsoPivot.add(lShoulder, rShoulder);
+  block([0.4, 0.9, 0.4], 0, -0.45, 0, flatMat(SKIN), lShoulder).name = 'LeftUpperArm';
+  block([0.4, 0.9, 0.4], 0, -0.45, 0, flatMat(SKIN), rShoulder).name = 'RightUpperArm';
+
+  lHip.position.set(-0.28, -0.58, 0);
+  rHip.position.set(0.28, -0.58, 0);
+  torsoPivot.add(lHip, rHip);
+  block([0.42, 1.0, 0.42], 0, -0.5, 0, flatMat(PANTS), lHip).name = 'LeftUpperLeg';
+  block([0.42, 1.0, 0.42], 0, -0.5, 0, flatMat(PANTS), rHip).name = 'RightUpperLeg';
+
+  root.position.set(0, 1.0, 0);
+  torsoPivot.position.set(0, 0.6, 0);
+  root.add(torsoPivot);
+  char.add(root);
+
+  return {
+    group: char,
+    pivots: {
+      Root: root, Torso: torsoPivot, Head: headPivot,
+      LeftShoulder: lShoulder, RightShoulder: rShoulder,
+      LeftHip: lHip, RightHip: rHip,
+    },
+  };
+}
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87ceeb);
+scene.fog = new THREE.FogExp2(0x87ceeb, 0.015);
+
+const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 200);
+camera.position.set(0, 3, 7);
+camera.lookAt(0, 1.6, 0);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.05;
+controls.target.set(0, 1.6, 0);
+
+const ambient = new THREE.AmbientLight(0x403060, 0.5);
+scene.add(ambient);
+const sun = new THREE.DirectionalLight(0xffd166, 1.6);
+sun.position.set(5, 8, 3);
+sun.castShadow = true;
+scene.add(sun);
+const fill = new THREE.DirectionalLight(0x7060ff, 0.7);
+fill.position.set(-5, 2, -4);
+scene.add(fill);
+
+function makeGroundTexture() {
+  const size = 512;
+  const c = document.createElement('canvas');
+  c.width = size; c.height = size;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#6b7280'; ctx.fillRect(0, 0, size, size);
+  ctx.strokeStyle = '#4b5563'; ctx.lineWidth = 6;
+  const step = 64;
+  for (let y = 0; y <= size; y += step) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(size, y); ctx.stroke(); }
+  for (let x = 0; x <= size; x += step) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, size); ctx.stroke(); }
+  ctx.fillStyle = 'rgba(255,255,255,0.06)';
+  for (let i = 0; i < 120; i++) { ctx.fillRect(Math.random() * size, Math.random() * size, 12 + Math.random() * 24, 4 + Math.random() * 8); }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(6, 6);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(40, 40),
+  new THREE.MeshStandardMaterial({ map: makeGroundTexture(), roughness: 0.9 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+const { group: character, pivots } = buildCharacter();
+scene.add(character);
+
+const clock = new THREE.Clock();
+function animate() {
+  const dt = clock.getDelta();
+  const t = clock.getElapsedTime();
+  pivots.Root.position.y = 1.0 + Math.sin(t * 2.8) * 0.025;
+  pivots.Torso.rotation.x = Math.sin(t * 2.0) * 0.03;
+  pivots.Torso.rotation.z = Math.sin(t * 3.1) * 0.015;
+  pivots.Head.rotation.y = Math.sin(t * 1.4) * 0.12;
+  pivots.Head.rotation.x = Math.sin(t * 2.1) * 0.06;
+  const swing = Math.sin(t * 2.0) * 0.14;
+  pivots.LeftShoulder.rotation.z = swing;
+  pivots.RightShoulder.rotation.z = -swing;
+  const step = Math.sin(t * 2.0) * 0.08;
+  pivots.LeftHip.rotation.x = step;
+  pivots.RightHip.rotation.x = -step;
+  controls.update();
+  renderer.render(scene, camera);
+}
+renderer.setAnimationLoop(animate);
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
