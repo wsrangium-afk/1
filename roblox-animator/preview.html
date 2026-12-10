@@ -8,9 +8,76 @@
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { margin: 0; overflow: hidden; background: #111; }
   canvas { display: block; width: 100vw; height: 100vh; }
+
+  /* ---------- Small collapsible Load HTML menu (top-left) ---------- */
+  #load-menu {
+    position: absolute;
+    top: 12px; left: 12px;
+    width: 260px;
+    background: rgba(18, 18, 24, 0.92);
+    border: 1px solid #333;
+    color: #eee;
+    padding: 10px;
+    z-index: 30;
+    backdrop-filter: blur(6px);
+    transition: width 0.25s ease, opacity 0.25s ease;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  }
+  #load-menu.collapsed {
+    width: 44px;
+    padding: 6px;
+    overflow: hidden;
+    gap: 4px;
+  }
+  #load-menu.collapsed .menu-body { display: none; }
+
+  #menu-toggle {
+    width: 32px; height: 32px;
+    background: rgba(35, 35, 45, 0.9);
+    border: 1px solid #444;
+    color: #eee;
+    border-radius: 6px;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px;
+  }
+  #menu-toggle:hover { background: #ffd166; color: #1a1a1a; }
+
+  .menu-label { font-size: 11px; color: #888; text-transform: uppercase; letter-spacing: 0.5px; margin-top: 4px; }
+
+  #html-input {
+    width: 100%; height: 140px; background: #0a0a0c; border: 1px solid #333;
+    color: #eee; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11px;
+    padding: 8px; border-radius: 6px; resize: vertical;
+  }
+  #html-input:focus { outline: none; border-color: #ffd166; }
+
+  #load-btn {
+    background: #ffd166; color: #1a1a1a; border: none; padding: 7px 12px;
+    border-radius: 6px; font-weight: 800; font-size: 12px; cursor: pointer;
+    width: 100%;
+  }
+  #load-btn:hover { opacity: 0.92; }
+
+  #load-status { font-size: 11px; color: #4ade80; min-height: 13px; margin-top: 2px; }
+  #load-status.error { color: #ff6b6b; }
 </style>
 </head>
 <body>
+
+<div id="load-menu">
+  <div id="menu-toggle">☰</div>
+  <div class="menu-body">
+    <div class="menu-label">Paste full HTML</div>
+    <textarea id="html-input" placeholder="Paste complete HTML here..."></textarea>
+    <button id="load-btn">Load Full HTML</button>
+    <div id="load-status"></div>
+  </div>
+</div>
+
 <script type="module">
 import * as THREE from 'https://esm.sh/three@0.170.0';
 import { OrbitControls } from 'https://esm.sh/three@0.170.0/addons/controls/OrbitControls.js';
@@ -28,7 +95,6 @@ function makeGradientMap() {
   const c = document.createElement('canvas');
   c.width = size; c.height = 1;
   const ctx = c.getContext('2d');
-  // 4-tone toon ramp: dark -> mid -> light -> highlight
   ctx.fillStyle = '#2a2a3a'; ctx.fillRect(0, 0, size * 0.25, 1);
   ctx.fillStyle = '#5a5a7a'; ctx.fillRect(size * 0.25, 0, size * 0.25, 1);
   ctx.fillStyle = '#8a8aba'; ctx.fillRect(size * 0.5, 0, size * 0.25, 1);
@@ -323,6 +389,37 @@ scene.add(character);
 let isPlaying = true;
 let animSpeed = 1.0;
 const clock = new THREE.Clock();
+
+// ---------- Load Full HTML menu ----------
+const menu = document.getElementById('load-menu');
+const toggle = document.getElementById('menu-toggle');
+let collapsed = false;
+
+toggle.addEventListener('click', () => {
+  collapsed = !collapsed;
+  menu.classList.toggle('collapsed', collapsed);
+});
+
+document.getElementById('load-btn').addEventListener('click', () => {
+  const html = document.getElementById('html-input').value.trim();
+  const status = document.getElementById('load-status');
+  if (!html) {
+    status.textContent = 'No HTML to load';
+    status.className = 'load-status error';
+    return;
+  }
+  try {
+    // Replace the entire current document with the pasted HTML
+    document.open();
+    document.write(html);
+    document.close();
+    status.textContent = 'HTML loaded';
+    status.className = 'load-status';
+  } catch (err) {
+    status.textContent = 'Error: ' + err.message;
+    status.className = 'load-status error';
+  }
+});
 
 // ---------- Render loop ----------
 function animate() {
