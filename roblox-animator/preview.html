@@ -22,34 +22,68 @@ const SHIRT = 0xffffff;
 const PANTS = 0x1a2a6a;
 const HAIR = 0x2b2b2b;
 
-function flatMat(color) {
-  return new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 0.9, metalness: 0 });
+// ---------- Toon gradient for cel shading ----------
+function makeGradientMap() {
+  const size = 8;
+  const c = document.createElement('canvas');
+  c.width = size; c.height = 1;
+  const ctx = c.getContext('2d');
+  // 4-tone toon ramp: dark -> mid -> light -> highlight
+  ctx.fillStyle = '#2a2a3a'; ctx.fillRect(0, 0, size * 0.25, 1);
+  ctx.fillStyle = '#5a5a7a'; ctx.fillRect(size * 0.25, 0, size * 0.25, 1);
+  ctx.fillStyle = '#8a8aba'; ctx.fillRect(size * 0.5, 0, size * 0.25, 1);
+  ctx.fillStyle = '#e0e0f0'; ctx.fillRect(size * 0.75, 0, size * 0.25, 1);
+  const tex = new THREE.CanvasTexture(c);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  return tex;
 }
-function smoothMat(color) {
-  return new THREE.MeshStandardMaterial({ color, flatShading: false, roughness: 0.85, metalness: 0 });
+const gradientMap = makeGradientMap();
+
+function toonMat(color) {
+  return new THREE.MeshToonMaterial({
+    color,
+    gradientMap,
+    shading: THREE.FlatShading,
+  });
+}
+
+// ---------- Outline helper (black cel outline) ----------
+function addOutline(mesh, scale = 1.015) {
+  const outline = mesh.clone();
+  outline.scale.set(scale, scale, scale);
+  outline.material = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.BackSide });
+  outline.renderOrder = 1;
+  outline.name = mesh.name + '_outline';
+  mesh.add(outline);
+  return outline;
 }
 
 // ---------- Beveled block (rounded Roblox corners) ----------
-function smoothBlock(w, h, d, x, y, z, material, parent) {
-  const geometry = new RoundedBoxGeometry(w, h, d, 0.12, 4);
+function smoothBlock(w, h, d, x, y, z, material, parent, name) {
+  const geometry = new RoundedBoxGeometry(w, h, d, 0.08, 4);
   const mesh = new THREE.Mesh(geometry, material);
   mesh.position.set(x, y, z);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
+  if (name) mesh.name = name;
+  addOutline(mesh);
   if (parent) parent.add(mesh);
   return mesh;
 }
 
-function plane(w, h, x, y, z, material, parent) {
+function plane(w, h, x, y, z, material, parent, name) {
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), material);
   mesh.position.set(x, y, z);
   mesh.castShadow = false;
   mesh.receiveShadow = false;
+  if (name) mesh.name = name;
+  addOutline(mesh, 1.02);
   if (parent) parent.add(mesh);
   return mesh;
 }
 
-// ---------- Face decal (no black border frame) ----------
+// ---------- Face decal — surprised expression (open mouth) ----------
 function makeFaceTexture() {
   const size = 512;
   const c = document.createElement('canvas');
@@ -61,16 +95,20 @@ function makeFaceTexture() {
   ctx.fillStyle = '#f0c080';
   ctx.fillRect(0, 0, size, size);
 
-  // expressive eyebrows
+  // surprised eyebrows (raised, arched)
   ctx.fillStyle = '#2b2b2b';
-  ctx.fillRect(cx - 110, cy - 150, 66, 24);
-  ctx.fillRect(cx + 44, cy - 150, 66, 24);
+  ctx.beginPath();
+  ctx.ellipse(cx - 85, cy - 150, 70, 22, -0.3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(cx + 15, cy - 150, 70, 22, 0.3, 0, Math.PI * 2);
+  ctx.fill();
 
-  // eyes with colored irises
-  const eyeY = cy - 55;
-  const whiteR = 42, irisR = 30, pupilR = 12;
+  // surprised eyes (wide open)
+  const eyeY = cy - 60;
+  const whiteR = 40, irisR = 24, pupilR = 14;
   for (const sx of [-1, 1]) {
-    const ex = cx + sx * 55;
+    const ex = cx + sx * 60;
     ctx.fillStyle = '#ffffff';
     ctx.beginPath(); ctx.arc(ex, eyeY, whiteR, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#00ff88';
@@ -79,9 +117,11 @@ function makeFaceTexture() {
     ctx.beginPath(); ctx.arc(ex, eyeY, pupilR, 0, Math.PI * 2); ctx.fill();
   }
 
-  // mouth (clean, no border)
-  ctx.fillStyle = '#1a1a1a';
-  ctx.fillRect(cx - 36, cy + 70, 72, 20);
+  // surprised open mouth (black oval)
+  ctx.fillStyle = '#0a0a0a';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + 55, 28, 38, 0, 0, Math.PI * 2);
+  ctx.fill();
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -90,7 +130,7 @@ function makeFaceTexture() {
   return tex;
 }
 
-// ---------- Character (7-pivot R6 hierarchy) ----------
+// ---------- Character (7-pivot R6 hierarchy, CSG proportions) ----------
 function buildCharacter() {
   const char = new THREE.Group(); char.name = 'Character';
 
@@ -103,66 +143,97 @@ function buildCharacter() {
   const lHip = new THREE.Group(); lHip.name = 'LeftHip';
   const rHip = new THREE.Group(); rHip.name = 'RightHip';
 
-  // Root lifted so feet sit on ground (y=0)
-  root.position.set(0, 1.0, 0);
+  // Root at y=0 so feet sit on ground
+  root.position.set(0, 0, 0);
 
-  // Torso center at world y=1.0, spans y=1.0 to y=3.0 (2.0 tall)
-  torsoPivot.position.set(0, 0, 0);
+  // Legs: 1.4 tall x 1.3 wide, hip pivot at top, feet hang to ground
+  // Torso center sits at y = 0.7 + 1.4 = 2.1, spans y=1.3 to y=2.9
+  torsoPivot.position.set(0, 2.1, 0);
 
-  // Torso: 2.0 x 2.0 x 1.0 (beveled)
-  const torso = smoothBlock(2.0, 2.0, 1.0, 0, 0, 0, smoothMat(SHIRT), torsoPivot);
-  torso.name = 'TorsoMesh';
+  // Torso: 1.6 wide x 1.6 tall x 1.3 deep (beveled)
+  const torso = smoothBlock(1.6, 1.6, 1.3, 0, 0, 0, toonMat(SHIRT), torsoPivot, 'TorsoMesh');
 
-  // (Tie removed)
+  // (No tie)
 
-  // Head pivot at neck joint = top of torso, world y=3.0
-  headPivot.position.set(0, 1.0, 0);
+  // Head pivot at top of torso (world y = 2.9)
+  headPivot.position.set(0, 0.8, 0); // torso half-height = 0.8
   torsoPivot.add(headPivot);
 
-  // Head: 1.05 x 1.05 x 1.05, center at world y=3.525, bottom flush at y=3.0 on torso
-  const head = smoothBlock(1.05, 1.05, 1.05, 0, 0.525, 0, flatMat(SKIN), headPivot);
+  // Head: cylinder, diameter 1.0, height ~0.8, sits flush on torso top
+  const headGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.8, 16);
+  const head = new THREE.Mesh(headGeo, toonMat(SKIN));
+  head.position.set(0, 0.4, 0); // center of cylinder at y=0.4, bottom at y=0 (torso top)
+  head.castShadow = true;
+  head.receiveShadow = true;
   head.name = 'HeadMesh';
+  addOutline(head, 1.02);
+  headPivot.add(head);
 
-  // Face decal on front of head (no border/frame)
-  const faceMat = new THREE.MeshStandardMaterial({ map: makeFaceTexture(), flatShading: true });
-  const face = plane(1.07, 1.07, 0, 0, 0.535, faceMat, head);
-  face.name = 'FaceDecal';
+  // Face decal on front of head (cylinder, so plane wraps forward)
+  const faceMat = new THREE.MeshToonMaterial({
+    map: makeFaceTexture(),
+    gradientMap,
+    shading: THREE.FlatShading,
+  });
+  const face = plane(1.0, 0.8, 0, 0, 0.51, faceMat, head, 'FaceDecal');
 
-  // Hair: short, neat dark blocky hair with slight side/front bangs, fitted to head
-  const hairMat = flatMat(HAIR);
+  // Hair: short, neat dark hair with side/front bangs, fitted to head
+  const hairMat = toonMat(HAIR);
 
-  // Top hair block sitting on head
-  const hTop = new THREE.Mesh(new RoundedBoxGeometry(1.12, 0.42, 1.12, 0.08, 4), hairMat);
-  hTop.position.set(0, 0.62, 0.02);
-  hTop.castShadow = true; hTop.receiveShadow = true; hTop.name = 'HairTop'; head.add(hTop);
+  // Top hair (small cap on top of cylinder head)
+  const hTop = new THREE.Mesh(
+    new RoundedBoxGeometry(1.06, 0.4, 0.7, 0.08, 4),
+    hairMat
+  );
+  hTop.position.set(0, 0.55, 0);
+  hTop.castShadow = true; hTop.receiveShadow = true; hTop.name = 'HairTop';
+  addOutline(hTop, 1.02);
+  head.add(hTop);
 
-  // Side hair blocks hugging the head
-  const hL = new THREE.Mesh(new RoundedBoxGeometry(0.24, 0.5, 1.02, 0.08, 4), hairMat);
-  hL.position.set(-0.59, 0.34, 0.02);
-  hL.castShadow = true; hL.receiveShadow = true; hL.name = 'HairL'; head.add(hL);
+  // Side hair blocks hugging head sides
+  const hL = new THREE.Mesh(
+    new RoundedBoxGeometry(0.26, 0.5, 0.66, 0.08, 4),
+    hairMat
+  );
+  hL.position.set(-0.56, 0.28, 0);
+  hL.castShadow = true; hL.receiveShadow = true; hL.name = 'HairL';
+  addOutline(hL, 1.02);
+  head.add(hL);
 
-  const hR = new THREE.Mesh(new RoundedBoxGeometry(0.24, 0.5, 1.02, 0.08, 4), hairMat);
-  hR.position.set(0.59, 0.34, 0.02);
-  hR.castShadow = true; hR.receiveShadow = true; hR.name = 'HairR'; head.add(hR);
+  const hR = new THREE.Mesh(
+    new RoundedBoxGeometry(0.26, 0.5, 0.66, 0.08, 4),
+    hairMat
+  );
+  hR.position.set(0.56, 0.28, 0);
+  hR.castShadow = true; hR.receiveShadow = true; hR.name = 'HairR';
+  addOutline(hR, 1.02);
+  head.add(hR);
 
-  // Front bangs block, fitted across forehead
-  const hBangs = new THREE.Mesh(new RoundedBoxGeometry(1.12, 0.36, 0.26, 0.08, 4), hairMat);
-  hBangs.position.set(0, 0.72, 0.62);
-  hBangs.castShadow = true; hBangs.receiveShadow = true; hBangs.name = 'HairBangs'; head.add(hBangs);
+  // Front bangs across forehead
+  const hBangs = new THREE.Mesh(
+    new RoundedBoxGeometry(1.06, 0.34, 0.3, 0.08, 4),
+    hairMat
+  );
+  hBangs.position.set(0, 0.68, 0.36);
+  hBangs.castShadow = true; hBangs.receiveShadow = true; hBangs.name = 'HairBangs';
+  addOutline(hBangs, 1.02);
+  head.add(hBangs);
 
-  // Shoulders / arms (pivot at joint near top corners of torso, arm hangs down)
-  lShoulder.position.set(-0.95, 0.92, 0);
-  rShoulder.position.set(0.95, 0.92, 0);
+  // Shoulders / arms — pivot at torso top corners, arm hangs down outside torso
+  lShoulder.position.set(-0.8, 0.8, 0); // torso half-width 0.8
+  rShoulder.position.set(0.8, 0.8, 0);
   torsoPivot.add(lShoulder, rShoulder);
-  smoothBlock(1.0, 1.2, 1.0, 0, -0.62, 0, flatMat(SKIN), lShoulder).name = 'LeftUpperArm';
-  smoothBlock(1.0, 1.2, 1.0, 0, -0.62, 0, flatMat(SKIN), rShoulder).name = 'RightUpperArm';
+  // Arm: 1.4 tall x 1.3 wide, top at shoulder joint
+  smoothBlock(1.3, 1.4, 1.3, 0, -0.7, 0, toonMat(SKIN), lShoulder, 'LeftUpperArm');
+  smoothBlock(1.3, 1.4, 1.3, 0, -0.7, 0, toonMat(SKIN), rShoulder, 'RightUpperArm');
 
-  // Hips / legs (pivot at joint near bottom corners of torso, leg hangs down to ground)
-  lHip.position.set(-0.42, -0.92, 0);
-  rHip.position.set(0.42, -0.92, 0);
+  // Hips / legs — pivot at torso bottom corners, leg hangs down to ground
+  lHip.position.set(-0.42, -0.8, 0); // torso bottom, inset slightly
+  rHip.position.set(0.42, -0.8, 0);
   torsoPivot.add(lHip, rHip);
-  smoothBlock(1.0, 1.2, 1.0, 0, -0.62, 0, flatMat(PANTS), lHip).name = 'LeftUpperLeg';
-  smoothBlock(1.0, 1.2, 1.0, 0, -0.62, 0, flatMat(PANTS), rHip).name = 'RightUpperLeg';
+  // Leg: 1.4 tall x 1.3 wide, top at hip joint, feet at y=0
+  smoothBlock(1.3, 1.4, 1.3, 0, -0.7, 0, toonMat(PANTS), lHip, 'LeftUpperLeg');
+  smoothBlock(1.3, 1.4, 1.3, 0, -0.7, 0, toonMat(PANTS), rHip, 'RightUpperLeg');
 
   root.add(torsoPivot);
   char.add(root);
@@ -187,7 +258,7 @@ scene.fog = new THREE.FogExp2(0x87ceeb, 0.015);
 
 const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 200);
 camera.position.set(0, 4, 10);
-camera.lookAt(0, 2.92, 0);
+camera.lookAt(0, 2.1, 0);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -200,7 +271,7 @@ document.body.appendChild(renderer.domElement);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.05;
-controls.target.set(0, 2.92, 0);
+controls.target.set(0, 2.1, 0);
 
 // ---------- Lighting (warm golden sun vs cool purple shadows) ----------
 const ambient = new THREE.AmbientLight(0x403060, 0.5);
@@ -259,7 +330,7 @@ function animate() {
   const t = clock.getElapsedTime() * animSpeed;
 
   if (isPlaying) {
-    pivots.Root.position.y = 1.0 + Math.sin(t * 2.8) * 0.025;
+    pivots.Root.position.y = Math.sin(t * 2.8) * 0.025;
     pivots.Torso.rotation.x = Math.sin(t * 2.0) * 0.03;
     pivots.Torso.rotation.z = Math.sin(t * 3.1) * 0.015;
     pivots.Head.rotation.y = Math.sin(t * 1.4) * 0.12;
