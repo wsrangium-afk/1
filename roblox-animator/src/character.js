@@ -45,12 +45,6 @@ function block(size, x, y, z, material, parent) {
   mesh.position.set(x, y, z);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
-  // force fully faceted (flat) shading
-  mesh.geometry.polygons.foreach_set(
-    'use_smooth',
-    new Array(mesh.geometry.polygons.length).fill(false)
-  );
-  mesh.geometry.update();
   if (parent) parent.add(mesh);
   return mesh;
 }
